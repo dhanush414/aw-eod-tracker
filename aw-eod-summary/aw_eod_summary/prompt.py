@@ -102,6 +102,17 @@ def build_user_message(data: DayData) -> str:
             )
         sections.append("")
 
+    # Browser URLs with titles (shows what was actually read/searched)
+    if data.browser_urls:
+        sections.append("## Browser Pages Visited (top by time)")
+        for bu in data.browser_urls[:20]:
+            title = bu.get("title", "")[:80]
+            url = bu.get("url", "")[:100]
+            sections.append(
+                f"- [{title}]({url}): {_format_seconds(bu['duration_seconds'])}"
+            )
+        sections.append("")
+
     return "\n".join(sections)
 
 

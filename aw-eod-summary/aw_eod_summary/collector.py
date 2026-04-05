@@ -19,6 +19,7 @@ class DayData:
     git_commits: List[Dict[str, Any]] = field(default_factory=list)
     claude_prompts: List[Dict[str, Any]] = field(default_factory=list)
     browser_domains: List[Dict[str, Any]] = field(default_factory=list)
+    browser_urls: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def _day_bounds(target_date: date):
@@ -117,6 +118,63 @@ def collect_aw_data(
 
         except Exception as e:
             logger.warning(f"Could not query window data: {e}")
+
+    # Get browser data
+    for bid_browser in bid_browsers:
+        try:
+            browser_events = aw_client.get_events(
+                bid_browser, start=day_start, end=day_end, limit=-1
+            )
+
+            domain_durations: Dict[str, float] = {}
+            for evt in browser_events:
+                url = evt.data.get("url", "")
+                title = evt.data.get("title", "")
+                dur = evt.duration.total_seconds()
+
+                # Extract domain from URL
+                try:
+                    from urllib.parse import urlparse
+                    domain = urlparse(url).netloc or url
+                except Exception:
+                    domain = url
+
+                domain_durations[domain] = domain_durations.get(domain, 0) + dur
+
+            result["browser_domains"] = sorted(
+                [
+                    {"domain": k, "duration_seconds": v}
+                    for k, v in domain_durations.items()
+                ],
+                key=lambda x: x["duration_seconds"],
+                reverse=True,
+            )[:20]
+
+            # Also collect top URLs with titles for richer context
+            url_durations: Dict[str, Dict[str, Any]] = {}
+            for evt in browser_events:
+                url = evt.data.get("url", "")
+                title = evt.data.get("title", "")
+                dur = evt.duration.total_seconds()
+                if url not in url_durations:
+                    url_durations[url] = {"url": url, "title": title, "duration": 0}
+                url_durations[url]["duration"] += dur
+
+            result["browser_urls"] = sorted(
+                [
+                    {
+                        "url": v["url"],
+                        "title": v["title"],
+                        "duration_seconds": v["duration"],
+                    }
+                    for v in url_durations.values()
+                ],
+                key=lambda x: x["duration_seconds"],
+                reverse=True,
+            )[:30]
+
+        except Exception as e:
+            logger.warning(f"Could not query browser data: {e}")
 
     return result
 
@@ -306,6 +364,7 @@ def collect_all(
         day_data.apps = aw_data["apps"]
         day_data.window_titles = aw_data["window_titles"]
         day_data.browser_domains = aw_data["browser_domains"]
+        day_data.browser_urls = aw_data.get("browser_urls", [])
     except Exception as e:
         logger.warning(f"Could not collect ActivityWatch data: {e}")
 
